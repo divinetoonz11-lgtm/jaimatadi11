@@ -2,19 +2,28 @@ import mongoose from "mongoose";
 
 const propertySchema = new mongoose.Schema({
 
-  // 👤 User Link (User referralId)
-  userId: {
+  // 🏷 Basic Info
+  name: {
     type: String,
-    required: false
+    required: true
   },
 
-  // 💰 Investment / Property Amount
-  amount: {
+  location: {
+    type: String,
+    required: true
+  },
+
+  price: {
     type: Number,
-    default: 0
+    required: true
   },
 
-  // 🏗️ Plot Inventory
+  image: {
+    type: String,
+    default: ""
+  },
+
+  // 📊 Plot Info
   totalPlots: {
     type: Number,
     default: 0
@@ -30,70 +39,34 @@ const propertySchema = new mongoose.Schema({
     default: 0
   },
 
-  // 📊 Status
-  propertyStatus: {
+  holdPlots: {
+    type: Number,
+    default: 0
+  },
+
+  // 🔥 Auto Status
+  status: {
     type: String,
-    enum: ["available", "soldout", "active", "closed"],
+    enum: ["available", "soldout"],
     default: "available"
   },
 
-  // 🔥 Plan Type (ROI calculation)
-  planType: {
-    type: String,
-    enum: ["rental", "owned"],
-    default: "rental"
-  },
+}, { timestamps: true });
 
-  // 💰 Paid amount by user
-  paidAmount: {
-    type: Number,
-    default: 0
-  },
 
-  // 💳 EMI Settings
-  emiMonths: {
-    type: Number,
-    default: 24  // 24 months EMI
-  },
-
-  monthlyEMI: {
-    type: Number,
-    default: 0   // calculated automatically: amount / emiMonths
-  },
-
-  emiPaidMonths: {
-    type: Number,
-    default: 0
-  },
-
-  // 📈 Total ROI earned from this property
-  totalEarned: {
-    type: Number,
-    default: 0
-  },
-
-  // 📅 Last payout date (for ROI)
-  lastPayoutDate: {
-    type: Date
-  },
-
-  // 📅 Created Date
-  createdAt: {
-    type: Date,
-    default: Date.now
-  }
-
-});
-
-// 🔹 Pre-save hook to calculate EMI
-propertySchema.pre("save", function(next) {
-  if (this.emiMonths > 0 && this.amount > 0) {
-    this.monthlyEMI = this.amount / this.emiMonths;
+// 🔥 AUTO UPDATE STATUS
+propertySchema.pre("save", function (next) {
+  if (this.availablePlots <= 0) {
+    this.status = "soldout";
+  } else {
+    this.status = "available";
   }
   next();
 });
 
-// 🔹 Index for faster queries on userId
-propertySchema.index({ userId: 1 });
 
-export default mongoose.model("Property", propertySchema);
+// 🔥 INDEX (performance)
+propertySchema.index({ name: 1 });
+propertySchema.index({ location: 1 });
+
+export default mongoose.models.Property || mongoose.model("Property", propertySchema);

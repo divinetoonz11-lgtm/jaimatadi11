@@ -15,6 +15,14 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'to, subject, and body are required' });
     }
 
+    // 🔥 ONLY ALLOW FORGOT PASSWORD EMAIL
+    if (!subject.toLowerCase().includes('reset password')) {
+      return res.json({
+        success: true,
+        message: 'Email blocked (not reset password)'
+      });
+    }
+
     // transporter
     const transporter = nodemailer.createTransport({
       service: 'gmail',

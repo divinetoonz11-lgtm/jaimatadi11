@@ -2,52 +2,96 @@ import mongoose from "mongoose";
 
 const incomeSchema = new mongoose.Schema({
 
-  // किसको income मिला
+  // 👤 INCOME RECEIVER
   userId: {
-    type: String,   // referralId based
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
     required: true
   },
 
-  // Income type
-  type: {
-    type: String,
-    enum: ["direct", "binary", "level", "roi", "royalty", "property_direct", "property_binary"],
-    required: true
+  // 🆔 referral (quick lookup)
+  referralId: {
+    type: String
   },
 
-  // Amount
+  // 💰 AMOUNT
   amount: {
     type: Number,
     required: true
   },
 
-  // किससे आया (referralId)
-  sourceUser: {
+  // 🔥 INCOME TYPE (expanded)
+  type: {
+    type: String,
+    enum: [
+      "direct",
+      "binary",
+      "level",
+      "roi",
+      "royalty",
+
+      "property_direct",
+      "property_binary",
+
+      "emi_income",
+      "matching_bonus"
+    ],
+    required: true
+  },
+
+  // 🔗 SOURCE USER (important 🔥)
+  sourceUserId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User"
+  },
+
+  // 🔗 SOURCE REFERRAL
+  sourceReferralId: {
     type: String
   },
 
-  // Level (for level income)
+  // 📊 LEVEL (for level income)
   level: {
     type: Number
   },
 
-  // Plan (joining / property)
-  plan: {
-    type: String   // "joining" | "property"
-  },
-
-  // Property link (optional)
+  // 🏡 PROPERTY LINK
   propertyId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Property"
   },
 
-  // Status
+  // 📦 BOOKING LINK
+  bookingId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Booking"
+  },
+
+  // 💳 TRANSACTION LINK (VERY IMPORTANT)
+  transactionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Transaction"
+  },
+
+  // 📊 PLAN TYPE
+  plan: {
+    type: String,
+    enum: ["joining", "property"]
+  },
+
+  // 📊 STATUS
   status: {
     type: String,
+    enum: ["pending", "credited", "paid"],
     default: "credited"
-  }
+  },
 
 }, { timestamps: true });
 
-export default mongoose.model("Income", incomeSchema);
+
+// 🔥 INDEXES (performance)
+incomeSchema.index({ userId: 1 });
+incomeSchema.index({ type: 1 });
+incomeSchema.index({ createdAt: -1 });
+
+export default mongoose.models.Income || mongoose.model("Income", incomeSchema);

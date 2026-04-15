@@ -2,43 +2,57 @@ import mongoose from "mongoose";
 
 const supportSchema = new mongoose.Schema({
 
-  // User (referralId based)
+  // 👤 USER LINK (correct)
   userId: {
-    type: String,
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
     required: true
   },
 
-  // Subject
+  // 🏷 Ticket Subject
   subject: {
     type: String,
     required: true
   },
 
-  // Message
-  message: {
-    type: String,
-    required: true
-  },
+  // 💬 Messages (chat style 🔥)
+  messages: [
+    {
+      sender: {
+        type: String,
+        enum: ["user", "admin"],
+        required: true
+      },
+      text: {
+        type: String,
+        required: true
+      },
+      createdAt: {
+        type: Date,
+        default: Date.now
+      }
+    }
+  ],
 
-  // Status
+  // 📊 Status
   status: {
     type: String,
     enum: ["open", "in_progress", "closed"],
     default: "open"
   },
 
-  // Admin reply
-  reply: {
-    type: String
-  },
-
-  // Priority
+  // ⚡ Priority
   priority: {
     type: String,
     enum: ["low", "medium", "high"],
     default: "medium"
-  }
+  },
 
 }, { timestamps: true });
 
-export default mongoose.model("Support", supportSchema);
+
+// 🔥 INDEX (fast search)
+supportSchema.index({ userId: 1 });
+supportSchema.index({ status: 1 });
+
+export default mongoose.models.Support || mongoose.model("Support", supportSchema);

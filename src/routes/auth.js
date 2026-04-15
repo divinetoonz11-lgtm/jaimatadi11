@@ -1,10 +1,8 @@
 import express from "express";
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import crypto from "crypto";
+import passport from "passport";
 import User from "../models/User.js";
-import { processNewUserMLM } from "../mlmEngine.js";
-import { findPlacement } from "../utils/placement.js";
 import { sendEmail } from "../utils/email.js";
 
 const router = express.Router();
@@ -15,148 +13,168 @@ const router = express.Router();
 // ========================
 router.get("/validate-sponsor/:id", async (req, res) => {
   try {
-    const sponsorCode = req.params.id.trim().toUpperCase();
+    const sponsorCode = req.params.id?.trim().toUpperCase();
 
     const sponsor = await User.findOne({
-      referralId: sponsorCode
+      referralId: sponsorCode,
     });
 
     if (!sponsor) {
       return res.json({ success: false });
     }
 
-    res.json({
+    return res.json({
       success: true,
       user: {
         name: sponsor.name,
         referralId: sponsor.referralId,
       },
     });
+
   } catch (err) {
-    console.error("Validate Sponsor Error:", err.message);
-    res.json({ success: false });
+    console.error(err);
+    return res.json({ success: false });
   }
 });
 
 
 // ========================
-// ✅ USER SIGNUP (EMAIL VERIFY)
+// ✅ GENERATE REFERRAL ID
+// ========================
+const generateReferralId = async () => {
+  let id;
+  let exists = true;
+
+  while (exists) {
+    id = "NEXT" + Math.floor(1000 + Math.random() * 9000);
+    const user = await User.findOne({ referralId: id });
+    if (!user) exists = false;
+  }
+
+  return id;
+};
+
+
+// ========================
+// ✅ SIGNUP
 // ========================
 router.post("/signup", async (req, res) => {
   try {
-    const { name, email, password, sponsorId, placement, packageAmount, propertyAmount } = req.body;
+    const { name, email, password, sponsorId, role } = req.body;
 
-    if (!name || !email || !password || !sponsorId) {
-      return res.status(400).json({
-        success: false,
-        message: "All fields are required"
-      });
-    }
-
-    const sponsorCode = sponsorId.trim().toUpperCase();
-
-    const sponsorUser = await User.findOne({
-      referralId: sponsorCode
-    });
-
-    if (!sponsorUser) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid sponsor ID: ${sponsorCode}`
-      });
-    }
+    console.log("🔥 SIGNUP PASSWORD:", password);
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({
+      return res.json({
         success: false,
-        message: "Email already registered"
+        message: "Email already registered",
       });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // ========================
+    // ✅ CUSTOMER
+    // ========================
+    if (role === "customer") {
 
-    // 🔥 EMAIL VERIFY TOKEN
-    const verifyToken = crypto.randomBytes(32).toString("hex");
+      if (!password) {
+        return res.json({
+          success: false,
+          message: "Password required",
+        });
+      }
 
-    const newUser = new User({
-      name,
-      email,
-      password: hashedPassword,
-      sponsorId: sponsorCode,
-      placement: placement || "left",
-      packageAmount: packageAmount || 0,
-      propertyAmount: propertyAmount || 0,
-      activation_status: "active",
+      const user = new User({
+        name,
+        email,
+        password: password.trim(), // ✅ FIX
+        role: "customer",
+        referralId: await generateReferralId(),
+      });
 
-      // 🔥 verification fields
-      isVerified: false,
-      verifyToken,
-      verifyTokenExpiry: Date.now() + 1000 * 60 * 60
-    });
+      await user.save();
 
-    await newUser.save();
+      await sendEmail({
+        to: user.email,
+        subject: "Welcome to Nextera Global",
+        html: `
+          <h2>Welcome ${user.name}</h2>
+          <p>Your account has been created successfully.</p>
+          <p><b>Your Referral ID:</b> ${user.referralId}</p>
+        `
+      });
 
-    console.log("✅ Sponsor:", sponsorUser.referralId);
-    console.log("✅ New User:", newUser._id);
-
-    // 🔥 MLM placement
-    await findPlacement(sponsorUser, newUser, placement || "left");
-
-    await processNewUserMLM(newUser);
-
-    // 🔗 verification link
-    const verifyLink = `${process.env.CLIENT_URL}/verify-email/${verifyToken}`;
-
-    await sendEmail({
-      to: newUser.email,
-      subject: "Verify your email",
-      html: `
-        <h2>Email Verification</h2>
-        <p>Click below to verify your account:</p>
-        <a href="${verifyLink}">Verify Email</a>
-      `
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Signup successful. Please verify your email."
-    });
-
-  } catch (err) {
-    console.error("Signup Error:", err);
-    res.status(500).json({
-      success: false,
-      message: err.message
-    });
-  }
-});
-
-
-// ========================
-// ✅ EMAIL VERIFY
-// ========================
-router.get("/verify-email/:token", async (req, res) => {
-  try {
-    const user = await User.findOne({
-      verifyToken: req.params.token,
-      verifyTokenExpiry: { $gt: Date.now() }
-    });
-
-    if (!user) {
-      return res.send("Invalid or expired link ❌");
+      return res.json({
+        success: true,
+        user: {
+          name: user.name,
+          email: user.email,
+          referralId: user.referralId
+        }
+      });
     }
 
-    user.isVerified = true;
-    user.verifyToken = undefined;
-    user.verifyTokenExpiry = undefined;
+    // ========================
+    // ✅ ASSOCIATE
+    // ========================
+    if (role === "associate") {
+      if (!name || !email || !password || !sponsorId) {
+        return res.json({
+          success: false,
+          message: "All fields required",
+        });
+      }
 
-    await user.save();
+      const cleanSponsorId = sponsorId.trim().toUpperCase();
 
-    res.send("Email verified successfully ✅");
+      const sponsor = await User.findOne({
+        referralId: cleanSponsorId,
+      });
+
+      if (!sponsor) {
+        return res.json({
+          success: false,
+          message: "Invalid sponsor ID",
+        });
+      }
+
+      const user = new User({
+        name,
+        email,
+        password: password.trim(), // ✅ FIX
+        role: "associate",
+        sponsorId: cleanSponsorId,
+        referralId: await generateReferralId(),
+        parentId: sponsor.referralId,
+      });
+
+      await user.save();
+
+      await sendEmail({
+        to: user.email,
+        subject: "Welcome to Nextera Global",
+        html: `
+          <h2>Welcome ${user.name}</h2>
+          <p>Your account has been created successfully.</p>
+          <p><b>Your Referral ID:</b> ${user.referralId}</p>
+        `
+      });
+
+      return res.json({
+        success: true,
+        user: {
+          name: user.name,
+          email: user.email,
+          referralId: user.referralId
+        }
+      });
+    }
+
+    return res.json({ success: false });
 
   } catch (err) {
-    res.send("Verification failed ❌");
+    console.error(err);
+    return res.status(500).json({ success: false });
   }
 });
 
@@ -166,87 +184,88 @@ router.get("/verify-email/:token", async (req, res) => {
 // ========================
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { identifier, password } = req.body;
 
-    // 🔥 ADMIN LOGIN
-    const adminEmail = "oberiumtoken@gmail.com";
-    const adminPassword = "Tanvi@2910";
+    console.log("🔥 LOGIN PASSWORD:", password);
 
-    if (
-      email.trim().toLowerCase() === adminEmail.toLowerCase() &&
-      password.trim() === adminPassword
-    ) {
-      const token = jwt.sign(
-        { email: adminEmail, role: "admin" },
-        process.env.JWT_SECRET,
-        { expiresIn: "7d" }
-      );
-
+    if (!identifier || !password) {
       return res.json({
-        success: true,
-        message: "Admin login successful",
-        token,
-        user: {
-          name: "Admin User",
-          email: adminEmail,
-          role: "admin"
-        }
+        success: false,
+        message: "Identifier and password required",
       });
     }
 
-    const user = await User.findOne({ email });
+    const cleanIdentifier = identifier.trim();
+
+    const user = await User.findOne({
+      $or: [
+        { email: cleanIdentifier },
+        { referralId: cleanIdentifier.toUpperCase() },
+      ],
+    });
 
     if (!user) {
-      return res.status(400).json({
+      return res.json({
         success: false,
-        message: "Invalid credentials"
+        message: "User not found",
       });
     }
 
-    // 🔥 VERIFY CHECK
-    if (!user.isVerified) {
-      return res.status(400).json({
-        success: false,
-        message: "Please verify your email first"
-      });
-    }
+    console.log("🔥 HASH:", user.password);
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    const match = await bcrypt.compare(password.trim(), user.password); // ✅ FIX
 
-    if (!isMatch) {
-      return res.status(400).json({
+    console.log("🔥 MATCH RESULT:", match);
+
+    if (!match) {
+      return res.json({
         success: false,
-        message: "Invalid credentials"
+        message: "Invalid password",
       });
     }
 
     const token = jwt.sign(
-      { userId: user._id, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET
     );
 
-    res.json({
+    return res.json({
       success: true,
-      message: "Login successful",
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        referralId: user.referralId,
-        sponsorId: user.sponsorId,
-        role: user.role
-      }
+      user,
     });
 
   } catch (err) {
-    console.error("Login Error:", err);
-    res.status(500).json({
+    console.error("LOGIN ERROR:", err);
+    return res.status(500).json({
       success: false,
-      message: "Server error"
+      message: "Server error",
     });
   }
 });
+
+
+// ========================
+// 🔥 GOOGLE LOGIN
+// ========================
+router.get(
+  "/google",
+  passport.authenticate("google", { scope: ["profile", "email"] })
+);
+
+router.get(
+  "/google/callback",
+  passport.authenticate("google", { session: false }),
+  (req, res) => {
+    const token = jwt.sign(
+      { id: req.user._id, role: req.user.role },
+      process.env.JWT_SECRET
+    );
+
+    return res.redirect(
+      `${process.env.CLIENT_URL}/admin/dashboard?token=${token}`
+    );
+  }
+);
 
 export default router;

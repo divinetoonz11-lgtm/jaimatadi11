@@ -17,9 +17,8 @@ import {
 // ✅ TREE UPDATE (SAFE)
 // ========================
 export const updateTree = async (parent, newUser, side = "left") => {
-  if (!parent || !newUser) return;
+  if (!parent || !newUser || !newUser.referralId) return;
 
-  // parent update
   await User.updateOne(
     { referralId: parent.referralId },
     side === "left"
@@ -27,7 +26,6 @@ export const updateTree = async (parent, newUser, side = "left") => {
       : { $set: { rightChild: newUser.referralId } }
   );
 
-  // new user update
   await User.updateOne(
     { referralId: newUser.referralId },
     {
@@ -45,14 +43,27 @@ export const updateTree = async (parent, newUser, side = "left") => {
 // ========================
 export const processNewUserMLM = async (newUser) => {
   try {
-    if (!newUser) return false;
+    // 🔥 SAFETY CHECKS
+    if (!newUser || !newUser.referralId) {
+      console.log("❌ New user invalid");
+      return false;
+    }
+
+    // 🔥 ACTIVE CHECK (MOST IMPORTANT)
+    if (newUser.activation_status !== "active") {
+      console.log("⛔ User inactive, MLM skipped:", newUser.referralId);
+      return false;
+    }
 
     const side = newUser.placement || "left";
+
+    console.log("🚀 MLM start for:", newUser.referralId);
 
     // ========================
     // 1️⃣ FIND PLACEMENT
     // ========================
     const placement = await findPlacement(newUser.sponsorId, side);
+
     if (!placement) {
       console.log("❌ Placement not found");
       return false;
@@ -71,7 +82,7 @@ export const processNewUserMLM = async (newUser) => {
     await processDirect(
       parentUser.referralId,
       newUser.referralId,
-      newUser.packageAmount,
+      newUser.packageAmount || 0,
       newUser.propertyAmount > 0 ? "property" : "joining"
     );
 
@@ -80,7 +91,7 @@ export const processNewUserMLM = async (newUser) => {
     // ========================
     await processBinary(
       parentUser.referralId,
-      newUser.packageAmount,
+      newUser.packageAmount || 0,
       newUser.propertyAmount > 0 ? "property" : "joining"
     );
 
@@ -89,7 +100,7 @@ export const processNewUserMLM = async (newUser) => {
     // ========================
     await processLevelIncome(
       parentUser.referralId,
-      newUser.packageAmount,
+      newUser.packageAmount || 0,
       newUser.propertyAmount > 0 ? "property" : "joining"
     );
 
@@ -112,7 +123,7 @@ export const processNewUserMLM = async (newUser) => {
     // ========================
     await checkRewards(newUser);
 
-    console.log("✅ MLM Process Completed:", newUser.referralId);
+    console.log("✅ MLM Completed:", newUser.referralId);
 
     return true;
 

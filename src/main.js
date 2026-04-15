@@ -1,11 +1,18 @@
-// src/main.js
+// ========================
+// 🌍 LOAD ENV FIRST
+// ========================
+import dotenv from "dotenv";
+dotenv.config();
 
+// ========================
+// 📦 IMPORTS
+// ========================
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
 import mongoose from "mongoose";
 
-// Routes
+import passport from "./config/passport.js";
+
 import authRoutes from "./routes/auth.js";
 import paymentRoutes from "./routes/payment.js";
 import userRoutes from "./routes/users.js";
@@ -13,52 +20,54 @@ import adminRoutes from "./routes/admin.js";
 import withdrawRoutes from "./routes/withdraw.js";
 import dashboardRoutes from "./routes/dashboard.js";
 
-// Cron
 import { startDailyJob } from "./cron/dailyJob.js";
 
-// Load env
-dotenv.config();
-
+// ========================
 const app = express();
 
 // ========================
-// ✅ MONGODB CONNECT (SAFE)
+// ✅ DEBUG MIDDLEWARE (🔥 ADD THIS)
+// ========================
+app.use((req, res, next) => {
+  console.log(`➡️ ${req.method} ${req.url}`);
+  next();
+});
+
+// ========================
+// ✅ BODY PARSER (🔥 IMPORTANT)
+// ========================
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// ========================
+// ✅ CORS (🔥 FIXED)
+// ========================
+app.use(
+  cors({
+    origin: "*", // 🔥 temporarily open (later restrict)
+    credentials: true,
+  })
+);
+
+// ========================
+// ✅ PASSPORT
+// ========================
+app.use(passport.initialize());
+
+// ========================
+// ✅ MONGODB CONNECT
 // ========================
 const connectDB = async () => {
   try {
     await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 10000
+      serverSelectionTimeoutMS: 10000,
     });
     console.log("✅ MongoDB Connected");
   } catch (err) {
     console.error("❌ MongoDB Error:", err.message);
-    process.exit(1); // 🔥 stop app if DB fail
+    process.exit(1);
   }
 };
-
-// ========================
-// ✅ CORS
-// ========================
-const allowedOrigins = [
-  "http://localhost:3000",
-  "http://localhost:5173",
-  process.env.CORS_ORIGIN
-].filter(Boolean);
-
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    return callback(new Error("❌ CORS blocked: " + origin));
-  },
-  credentials: true
-}));
-
-// ========================
-// ✅ MIDDLEWARE
-// ========================
-app.use(express.json());
 
 // ========================
 // ✅ ROUTES
@@ -74,18 +83,29 @@ app.use("/api/withdraw", withdrawRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 
 // ========================
-// ✅ GLOBAL ERRORS
+// ❌ NOT FOUND HANDLER
 // ========================
-process.on("unhandledRejection", (err) => {
-  console.error("❌ UNHANDLED REJECTION:", err);
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
 });
 
-process.on("uncaughtException", (err) => {
-  console.error("❌ UNCAUGHT EXCEPTION:", err);
+// ========================
+// ❌ GLOBAL ERROR HANDLER
+// ========================
+app.use((err, req, res, next) => {
+  console.error("❌ ERROR:", err);
+
+  res.status(500).json({
+    success: false,
+    message: err.message || "Server error",
+  });
 });
 
 // ========================
-// 🚀 START SERVER AFTER DB
+// 🚀 START SERVER
 // ========================
 const PORT = process.env.PORT || 8080;
 
@@ -101,7 +121,7 @@ const startServer = async () => {
   });
 
   // ========================
-  // 🕒 CRON (RUN ONLY ONCE)
+  // 🕒 CRON
   // ========================
   if (!global.__CRON_STARTED__) {
     global.__CRON_STARTED__ = true;
